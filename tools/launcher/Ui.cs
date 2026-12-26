@@ -105,7 +105,7 @@ namespace SakatsukuLauncher
             PortUpdate.CheckDaily(launcher, delegate(ReleaseInfo info)
             {
                 LatestRelease = info;
-                if (!info.Newer)
+                if (info == null || info.Skipped || !info.Newer)
                     return;
                 UpdateBadge.Text = "새 버전 " + info.Tag + " 있음";
                 UpdateBadge.Visibility = Visibility.Visible;

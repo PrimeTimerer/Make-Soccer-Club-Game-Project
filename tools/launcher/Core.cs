@@ -35,10 +35,38 @@ namespace SakatsukuLauncher
             catch (Exception)
             {
             }
+            var launcher = new Launcher(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/'));
+            if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    using (Stream theme = typeof(Program).Assembly.GetManifestResourceStream("Theme.xaml"))
+                        testApp.Resources = (ResourceDictionary)XamlReader.Load(theme);
+                    return 0;
+                }
+                catch (Exception error)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(launcher.LogsDir);
+                        File.WriteAllText(Path.Combine(launcher.LogsDir, "crash.txt"), error.ToString(), new UTF8Encoding(false));
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    return 1;
+                }
+            }
+            if (args.Any(a => a.Equals("--check-update", StringComparison.OrdinalIgnoreCase)))
+                return PortUpdate.CheckHeadless(launcher);
+            if (args.Any(a => a.Equals("--update", StringComparison.OrdinalIgnoreCase)))
+                return PortUpdate.RunHeadless(launcher);
+            if (args.Any(a => a.Equals("--rollback", StringComparison.OrdinalIgnoreCase)))
+                return PortUpdate.RollbackHeadless(launcher);
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             using (Stream theme = typeof(Program).Assembly.GetManifestResourceStream("Theme.xaml"))
                 app.Resources = (ResourceDictionary)XamlReader.Load(theme);
-            var launcher = new Launcher(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/'));
             PortUpdate.CleanUp(launcher);
             if (PortUpdate.ApplyAtStart(launcher, args))   // a new version downloaded earlier: put in place, start it
                 return 0;

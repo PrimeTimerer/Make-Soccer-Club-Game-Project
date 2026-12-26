@@ -197,15 +197,22 @@ namespace SakatsukuLauncher
             stack.Children.Add(Line("이 폴더", PortUpdate.LocalStamp(Launcher) + (PortUpdate.IsGitCheckout(Launcher) ? " (개발 폴더: git)" : "")));
             if (info != null && info.Error != null)
                 stack.Children.Add(Line("최신 릴리스", "확인하지 못함: " + info.Error, Ui.Brush("Warn")));
+            else if (info != null && info.NoRelease)
+                stack.Children.Add(Line("최신 릴리스", "게시된 릴리스가 없습니다."));
+            else if (info != null && info.Skipped)
+                stack.Children.Add(Line("최신 릴리스", info.Tag + " (" + info.Stamp + ") · 자가 점검 실패로 건너뜀", Ui.Brush("Warn")));
             else if (info != null)
             {
                 stack.Children.Add(Line("최신 릴리스", info.Tag + (info.Stamp != null ? " (" + info.Stamp + ")" : ""), info.Newer ? Ui.Brush("Accent") : null));
-                stack.Children.Add(Ui.Text(info.Newer ? "새 버전이 있습니다. 설치하면 런처, 게임 실행 파일, 공용 치트 목록만 바뀌고 game, gamedata(세이브), 설정, 내 치트 설정은 그대로입니다. 이전 실행 파일은 build-release\\SakatsukuRecomp.prev.exe로 남습니다."
+                stack.Children.Add(Ui.Text(info.Newer ? "새 버전이 있습니다. 설치하면 런처, 게임 실행 파일, 공용 치트 목록만 바뀌고 game, gamedata(세이브), 설정, 내 치트 설정은 그대로입니다. 이전 파일은 update\\backup과 build-release\\SakatsukuRecomp.prev.exe로 남습니다."
                                                   : "최신 버전입니다.", "Caption"));
             }
             string[] ready = PortUpdate.Ready(Launcher);
             if (ready != null)
                 stack.Children.Add(Line("받아 둔 버전", ready[1] + " (" + ready[0] + "): 다음에 런처를 열 때 적용됩니다", Ui.Brush("Accent")));
+            string previous = PortUpdate.Previous(Launcher);
+            if (previous != null)
+                stack.Children.Add(Line("이전 버전 백업", previous + " (되돌리기 가능)"));
             if (updateLine != null)
                 stack.Children.Add(Ui.Text(updateLine, "Body"));
             var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -236,12 +243,57 @@ namespace SakatsukuLauncher
                 install.IsEnabled = !installing;
                 buttons.Children.Add(install);
             }
+            if (previous != null && !PortUpdate.IsGitCheckout(Launcher))
+            {
+                var rollback = Ui.Button("이전 버전으로 되돌리기 (" + previous + ")", delegate
+                {
+                    Window.Confirm("이전 버전으로 되돌리기", "이전 버전(" + previous + ")으로 되돌리고 자동 업데이트를 끕니다. 계속할까요?", "되돌리기", delegate
+                    {
+                        try
+                        {
+                            string restored = PortUpdate.Rollback(Launcher, delegate(string line) { });
+                            Process.Start(new ProcessStartInfo(restored) { WorkingDirectory = Launcher.Dir });
+                            Application.Current.Shutdown();
+                        }
+                        catch (Exception error)
+                        {
+                            Window.Error("되돌리지 못했습니다", error);
+                        }
+                    });
+                }, null, "", new Thickness(0, 0, 8, 8));
+                rollback.IsEnabled = !installing;
+                buttons.Children.Add(rollback);
+            }
             buttons.Children.Add(Ui.Button("릴리스 페이지", delegate { Process.Start(info != null && info.PageUrl != null ? info.PageUrl : PortUpdate.ReleasesPage); }, null, "", new Thickness(0, 0, 8, 8)));
             stack.Children.Add(buttons);
             stack.Children.Add(Ui.Switch(Launcher.Setting("UpdateCheck") != "0", delegate(bool on) { Launcher.SetSetting("UpdateCheck", on ? "1" : "0"); }, "런처를 열 때 하루 한 번 확인"));
             var auto = Ui.Switch(Launcher.Setting("AutoUpdate") != "0", delegate(bool on) { Launcher.SetSetting("AutoUpdate", on ? "1" : "0"); }, "새 버전을 묻지 않고 받아 두고, 다음에 런처를 열 때 적용");
             auto.Margin = new Thickness(0, 6, 0, 0);
             stack.Children.Add(auto);
+            var ghToggle = Ui.Switch(Auth.UseGhCli(Launcher), delegate(bool on) { Launcher.SetState("UseGhCli", on ? "1" : "0"); Window.Refresh(); }, "GitHub CLI 로그인 사용 (선택 · 인증: " + Auth.Describe(Launcher) + ")");
+            ghToggle.Margin = new Thickness(0, 6, 0, 0);
+            stack.Children.Add(ghToggle);
+            var tokenRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            var tokenBox = new PasswordBox { Width = 220, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(6, 4, 6, 4) };
+            tokenRow.Children.Add(tokenBox);
+            tokenRow.Children.Add(Ui.Button("토큰 저장 (DPAPI)", delegate
+            {
+                if (tokenBox.Password.Trim().Length == 0)
+                    return;
+                Auth.Save(Launcher, tokenBox.Password);
+                tokenBox.Clear();
+                Window.Toast("토큰을 DPAPI 암호화로 저장했습니다");
+                Window.Refresh();
+            }, null, "", new Thickness(0, 0, 8, 0)));
+            var clearBtn = Ui.Button("토큰 지우기", delegate
+            {
+                Auth.Clear(Launcher);
+                Window.Toast("저장된 토큰을 지웠습니다");
+                Window.Refresh();
+            }, null, "");
+            clearBtn.IsEnabled = Auth.HasSaved(Launcher);
+            tokenRow.Children.Add(clearBtn);
+            stack.Children.Add(tokenRow);
             if (PortUpdate.IsGitCheckout(Launcher))
                 stack.Children.Add(Ui.Text("이 폴더는 개발(git) 폴더라 확인만 하고 받거나 바꾸지 않습니다.", "Caption"));
             return Ui.Card("포트 업데이트", stack);
